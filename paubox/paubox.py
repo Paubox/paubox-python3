@@ -1,6 +1,6 @@
 """
-This library allows you to send emails through the Paubox Transactional Email
-API application and get the email disposition of sent emails.
+This library allows you to send emails through the Paubox Email API
+application and get the email disposition of sent emails.
 Paubox Client
 """
 
@@ -13,7 +13,7 @@ from .helpers.errors import handle_error
 PAUBOX_API_BASE_URL = "https://api.paubox.com/v1/email"
 
 class Response(object):
-    """Response from Paubox Transactional Email API"""
+    """Response from Paubox Email API"""
 
     def __init__(self, response):
         self._response = response
@@ -63,14 +63,14 @@ class Response(object):
 
 class PauboxApiClient(object):
     """
-    Client to send requests to the Paubox Transactional Email API
+    Client to send requests to the Paubox Email API
     """
     def __init__(
             self,
             api_key=os.environ.get('PAUBOX_API_KEY'),
             host=os.environ.get('PAUBOX_HOST')):
         """
-        Construct API client to the Paubox Transactional Email API
+        Construct API client to the Paubox Email API
         :param api_key: Paubox API key.
         :type api_key: basestring
         :params host: Optional base URL override for API calls. Defaults to

@@ -4,7 +4,7 @@
 
 Python3 SDK for Paubox APIs. Provides two independent clients:
 
-- **`PauboxApiClient`** — HIPAA-compliant transactional email (requires API key)
+- **`PauboxApiClient`** — HIPAA-compliant email through the Paubox Email API (requires API key)
 - **`PauboxFormsClient`** — form retrieval and submission (public, no auth) plus form management and submission export (requires a scoped API key)
 
 ## Directory Structure

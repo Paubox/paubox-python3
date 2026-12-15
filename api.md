@@ -310,7 +310,7 @@ Authorization: Bearer {api_key}
 | `recipient` | `str` or `None` | No | Comma-separated string of notification email addresses |
 | `signable` | `bool` | No | Whether the form supports signatures (default `False`) |
 | `signature_confirmation_label` | `str` or `None` | No | Label for the signature confirmation checkbox |
-| `subscription_list_id` | `str` or `None` | No | Subscription list to attach |
+| `subscription_list_id` | `str` or `None` | No | Legacy Paubox Marketing subscription list ID. Still honoured for forms already linked this way; link new forms to a Marketing segment with `POST https://api.paubox.com/v1/email/segments/{id}/forms` instead |
 | `form_type` | `str` or `None` | No | Form type — sent as the JSON key `"type"` |
 | `active` | `bool` | No | Whether the form accepts submissions (default `False`) |
 | `version` | `int` | No | Form version (default `1`) |
@@ -358,7 +358,7 @@ Authorization: Bearer {api_key}
 | `vanity_url` | `str` or `None` | No | New vanity URL. Note: the server currently accepts this field but does not persist it — the value is silently ignored even though the call returns 200 |
 | `recipient` | `str` or `None` | No | Comma-separated notification email addresses |
 | `active` | `bool` or `None` | No | Activate/deactivate the form |
-| `subscription_list_id` | `str` or `None` | No | Subscription list to attach |
+| `subscription_list_id` | `str` or `None` | No | Legacy Paubox Marketing subscription list ID. Still honoured for forms already linked this way; link new forms to a Marketing segment with `POST https://api.paubox.com/v1/email/segments/{id}/forms` instead |
 
 **Returns** `Response` — `response.to_dict` is `{"detail": "Form updated successfully", "form_id": "<id>"}`.
 
