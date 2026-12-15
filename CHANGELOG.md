@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.1.0](https://github.com/Paubox/paubox-python3/compare/v2.0.0...v2.1.0) (2026-12-15)
+
+
+### Features
+
+* add the Email API's marketing resources (contacts, segments, broadcasts, automations and more) ([#34](https://github.com/Paubox/paubox-python3/issues/34)) ([82e24e0](https://github.com/Paubox/paubox-python3/commit/82e24e021bc0e5128f66aa15aab102595053e04b))
+
 ## [2.0.0](https://github.com/Paubox/paubox-python3/compare/v1.4.1...v2.0.0) (2026-10-14)
 
 
