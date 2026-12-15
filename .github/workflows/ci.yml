@@ -20,6 +20,8 @@ jobs:
           # 3.8 is the floor declared in setup.py, and ubuntu-latest no longer ships it.
           - python-version: "3.8"
             runner: ubuntu-22.04
+          - python-version: "3.9"
+            runner: ubuntu-24.04
 
     steps:
       - uses: actions/checkout@v4
@@ -65,13 +67,70 @@ jobs:
 
       - run: pip install .
 
-      # Read the real constants, so a base URL change cannot pass unprobed.
-      - name: Probe the base URLs the clients use
+      # Ask the client, so a base URL or path change cannot pass unprobed.
+      - name: Probe every top-level path the email client builds
         run: |
+          python - > "$RUNNER_TEMP/email-routes.txt" <<'PY'
+          import inspect
+          from unittest import mock
+          import requests
+          from paubox.paubox import PauboxApiClient
+
+          ID = "route-check-id"
+          client = PauboxApiClient("route-check")
+          base = client.host.rstrip("/")
+          seen = {}
+          hits = []
+
+          def capture(verb):
+              def call(url, *args, **kwargs):
+                  hits.append(1)
+                  parts = [p for p in url[len(base):].split("?")[0].split("/") if p]
+                  end = parts.index(ID) if ID in parts else len(parts)
+                  key = "/".join(parts[:max(1, end)])
+                  prev = seen.get(key)
+                  exact = "/".join(parts) == key
+                  if prev is None or (exact and (prev[1] != key or (verb == "GET" and prev[0] != "GET"))):
+                      seen[key] = (verb, "/".join(parts))
+                  return mock.MagicMock(status_code=200, text="{}", content=b"{}")
+              return call
+
+          failed = []
+          with mock.patch.multiple(requests, **{v: capture(v.upper()) for v in ("get", "post", "patch", "put", "delete")}):
+              for name, fn in inspect.getmembers(PauboxApiClient, inspect.isfunction):
+                  if name.startswith("_"):
+                      continue
+                  params = list(inspect.signature(fn).parameters.values())[1:]
+                  required = [p for p in params if p.default is inspect.Parameter.empty and p.kind == p.POSITIONAL_OR_KEYWORD]
+                  optional = [p for p in params if p.default is not inspect.Parameter.empty]
+                  attempts = [required, required + optional[:1]]
+                  hits.clear()
+                  for attempt in attempts:
+                      try:
+                          fn(client, **{p.name: {} if p.name == "mail" else ID for p in attempt})
+                      except Exception:
+                          pass
+                      if hits:
+                          break
+                  if not hits:
+                      failed.append(name)
+
+          for verb, path in seen.values():
+              print(verb, base + "/" + path)
+          if failed:
+              raise SystemExit("route-check: built no request: " + ", ".join(failed))
+          PY
+          cat "$RUNNER_TEMP/email-routes.txt"
+          .github/scripts/route-check.sh < "$RUNNER_TEMP/email-routes.txt"
+
+      - name: Probe the forms and webhooks bases
+        run: |
+          python -c 'from paubox.forms import FORMS_BASE_URL as f; print(f + "/api/forms")' \
+            | .github/scripts/route-check.sh
           # The webhooks base is probed with /endpoints appended. The gateway
           # scopes its rule to that one resource so the producers' event-ingest
           # route stays off the public host, which leaves the bare base
-          # unrouted by design — probing it directly would fail this check for
-          # a URL the client never requests on its own.
-          python -c 'from paubox.paubox import PAUBOX_API_BASE_URL as e; from paubox.forms import FORMS_BASE_URL as f; from paubox.webhooks import WEBHOOKS_BASE_URL as w; print(e); print(f); print(w + "/endpoints")' \
-            | .github/scripts/route-check.sh
+          # unrouted by design. Its 401 carries no body, so an empty one is
+          # accepted for this probe only.
+          python -c 'from paubox.webhooks import WEBHOOKS_BASE_URL as w; print(w + "/endpoints")' \
+            | ROUTE_CHECK_ALLOW_EMPTY_BODY=1 .github/scripts/route-check.sh

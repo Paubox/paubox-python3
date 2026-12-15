@@ -300,7 +300,11 @@ class PauboxFormsClient(object):
         :param signature_confirmation_label: Optional signature confirmation
             label.
         :type signature_confirmation_label: str or None
-        :param subscription_list_id: Optional connected Marketing contact list.
+        :param subscription_list_id: Optional legacy Paubox Marketing
+            subscription list ID. Still honoured for forms already linked
+            this way; link new forms to a Marketing segment with
+            POST https://api.paubox.com/v1/email/segments/{id}/forms
+            instead.
         :type subscription_list_id: str or None
         :param form_type: Optional form type (sent as the JSON key "type"),
             e.g. "marketing_form".
@@ -372,7 +376,11 @@ class PauboxFormsClient(object):
         :type recipient: str or None
         :param active: New active state.
         :type active: bool or None
-        :param subscription_list_id: Connected Marketing contact list.
+        :param subscription_list_id: Legacy Paubox Marketing subscription
+            list ID. Still honoured for forms already linked this way; link
+            new forms to a Marketing segment with
+            POST https://api.paubox.com/v1/email/segments/{id}/forms
+            instead.
         :type subscription_list_id: str or None
         :returns: Response with {"detail": "Form updated successfully",
             "form_id": "<id>"}.
