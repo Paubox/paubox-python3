@@ -110,11 +110,15 @@ Paubox Marketing is part of the Paubox Email API. Contacts, contact properties, 
 ### Conventions
 
 - **Arguments.** Path ids and required body fields are positional. Optional body fields are keyword arguments named exactly as in the API (snake_case) and are sent as given, so `None` is sent as JSON `null` (which clears a value on updates). The API's `from` field is passed as `from_`.
-- **Ids.** Ids are UUIDs. Contacts can also be addressed by email, events by name, templates by alias and suppressions by email. Every path value is percent-encoded; an empty value, `.` or `..` raises `ValueError` before any network call.
-- **Creates and updates** return `{"object": "<type>", "id": "<id>"}`. **Deletes** return `{"object": "<type>", "id": "<id>", "deleted": true}`. Status changes (send, cancel, stop) return the new status.
+- **Ids.** Ids are UUIDs. Contacts can also be addressed by email, events by name, templates by alias and suppressions by email. Every path value is percent-encoded (a space becomes `%20`); an empty value, `.` or `..` raises `ValueError` before any network call.
+- **Creates and updates** mostly return `{"object": "<type>", "id": "<id>"}`. Templates, template folders, suppressions, exports and contact imports return the full object instead: `create_template`, `update_template`, `publish_template`, `duplicate_template` and `revert_template` return the template, `create_template_folder` and `update_template_folder` the folder, `create_suppression` the suppression, `create_export` (`202`) the export, and `create_contact_import` and `start_contact_import` the import. `get_settings` and `update_settings` return the settings object. **Deletes** return `{"object": "<type>", "id": "<id>", "deleted": true}`. Status changes (send, cancel, stop) return the new status.
 - **Lists** return `{"object": "list", "has_more": <bool>, "data": [...]}`, newest first. Every list method takes `limit` (1–100, default 20), `after` (the id of the last item you have, for the next page) and `before` (the id of the first item you have, for the previous page). Don't pass `after` and `before` together.
 - **Query values.** `None` filters are left out, booleans are sent as `true`/`false`, and lists (for example `metrics=["sent", "opened"]`) are sent comma-separated.
-- **Errors** raise `requests.exceptions.HTTPError`, like every other `PauboxApiClient` method. The body is `{"statusCode", "name", "message"}`; switch on `name` (`missing_api_key`, `invalid_api_key`, `forbidden`, `not_found`, `conflict`, `validation_error`, `rate_limit_exceeded`, `internal_server_error`, `service_unavailable`):
+- **Errors** raise `requests.exceptions.HTTPError`, like every other `PauboxApiClient` method. The API answers in one of two formats, and the error carries `name`, `message`, `title`, `details` and `code` attributes that read either one safely (an attribute the body doesn't have is `None`; the raw body stays on `e.response`):
+  - `{"statusCode", "name", "message"}`, from every Marketing resource and for non-auth errors on templates, template folders and suppressions. `e.name` is the `name` (`missing_api_key`, `invalid_api_key`, `forbidden`, `not_found`, `conflict`, `validation_error`, `rate_limit_exceeded`, `internal_server_error`, `service_unavailable`), `e.message` the `message` and `e.code` the `statusCode`. A bad key here is `403` with `name` `invalid_api_key`.
+  - `{"errors": [{"code", "title", "details"}]}`, from templates, template folders and suppressions on an auth failure (a bad key or an inactive account), as `401`. `e.name` and `e.title` are the first entry's `title` (`Invalid Access Token`), `e.message` and `e.details` its `details`, and `e.code` its `code`.
+
+  Switch on `e.name` (or `e.response.status_code`). Don't index `e.response.json()["name"]` directly: the second format has no `name`.
 
 ```python
 import requests
@@ -122,8 +126,7 @@ import requests
 try:
     client.create_contact("jane@example.com")
 except requests.exceptions.HTTPError as e:
-    error = e.response.json()
-    if error["name"] == "conflict":
+    if e.name == "conflict":
         ...
 ```
 
@@ -286,7 +289,7 @@ client.send_event("plan_upgraded", email="jane@example.com", payload={"plan": "p
 | `send_broadcast_test(broadcast_id, to, **fields)` | `POST /broadcasts/{id}/test` |
 | `send_broadcast(broadcast_id, **fields)` | `POST /broadcasts/{id}/send` |
 | `cancel_broadcast(broadcast_id)` | `POST /broadcasts/{id}/cancel` |
-| `list_broadcast_recipients(broadcast_id, type=None, email=None, bounce_type=None, url=None, limit=None, after=None, before=None)` | `GET /broadcasts/{id}/recipients` |
+| `list_broadcast_recipients(broadcast_id, type, email=None, bounce_type=None, url=None, limit=None, after=None, before=None)` | `GET /broadcasts/{id}/recipients`. `type` is required (`sent`, `delivered`, `opened`, `clicked`, `bounced`, ...); a missing or empty one raises before any network call |
 | `list_broadcast_clicked_links(broadcast_id, limit=None, after=None, before=None)` | `GET /broadcasts/{id}/clicked-links` |
 
 Broadcast fields are `name`, `segment_id`, `topic_id`, `from_`, `reply_to`, `subject`, `preview_text`, `html`, `text` and `template_id`. `preview_broadcast` takes `contact_id` and `test_values`; `send_broadcast_test` takes `test_values`; `send_broadcast` takes `scheduled_at` (RFC 3339 or `in <n> minutes|hours|days`; omit to send now) and `expected_recipients_count`.
@@ -340,7 +343,7 @@ client.list_automation_runs(automation_id, status="running")
 | Method | Request |
 |---|---|
 | `list_exports(limit=None, after=None, before=None)` | `GET /exports` |
-| `create_export(type, **fields)` | `POST /exports` |
+| `create_export(type, **fields)` | `POST /exports` (`202`, returns the full export) |
 | `get_export(export_id)` | `GET /exports/{id}` (`download_url` once `completed`) |
 
 `type` is `contacts`, `broadcast_recipients`, `broadcast_analytics` or `broadcast_report`. Optional fields are `layout`, `segment_id`, `contact_status`, `contact_ids`, `broadcast_id`, `broadcast_ids`, `start_date`, `end_date` and `search`.
@@ -378,7 +381,7 @@ client.update_settings(business={"company_name": "Acme", "physical_address": "1 
 | Method | Request |
 |---|---|
 | `list_templates(folder_id=None, limit=None, after=None, before=None)` | `GET /templates` |
-| `create_template(name, html, **fields)` | `POST /templates` |
+| `create_template(name, html, **fields)` | `POST /templates` (returns the full template) |
 | `get_template(template)` | `GET /templates/{template}` |
 | `update_template(template, **fields)` | `PATCH /templates/{template}` |
 | `delete_template(template)` | `DELETE /templates/{template}` |
@@ -402,7 +405,7 @@ client.render_template("welcome", variables={"first_name": "Jane"})
 | Method | Request |
 |---|---|
 | `list_template_folders(limit=None, after=None, before=None)` | `GET /template-folders` |
-| `create_template_folder(name)` | `POST /template-folders` |
+| `create_template_folder(name)` | `POST /template-folders` (returns the full folder) |
 | `get_template_folder(folder_id)` | `GET /template-folders/{id}` |
 | `update_template_folder(folder_id, name)` | `PATCH /template-folders/{id}` |
 | `delete_template_folder(folder_id)` | `DELETE /template-folders/{id}` |
@@ -412,11 +415,11 @@ client.render_template("welcome", variables={"first_name": "Jane"})
 | Method | Request |
 |---|---|
 | `list_suppressions(origin=None, reason=None, limit=None, after=None, before=None)` | `GET /suppressions` |
-| `create_suppression(email, **fields)` | `POST /suppressions` |
+| `create_suppression(email, **fields)` | `POST /suppressions` (returns the full suppression) |
 | `get_suppression(suppression)` | `GET /suppressions/{suppression}` |
 | `delete_suppression(suppression)` | `DELETE /suppressions/{suppression}` |
-| `add_suppressions(emails)` | `POST /suppressions/batch/add` (up to 100) |
-| `remove_suppressions(emails=None, ids=None)` | `POST /suppressions/batch/remove` (up to 100; pass exactly one, otherwise `ValueError`) |
+| `add_suppressions(emails)` | `POST /suppressions/batch/add` (up to 100; returns `{"data": [...]}`, one entry per address) |
+| `remove_suppressions(emails=None, ids=None)` | `POST /suppressions/batch/remove` (up to 100; pass exactly one, otherwise `ValueError`; returns `{"data": [...]}`, the removed rows) |
 
 `suppression` is the suppression's id or email. `create_suppression` takes `reason` and `source`.
 
@@ -984,7 +987,7 @@ Note a duplicate `target_url` is **`422`, not `409`**.
 
 ## Error Handling
 
-All client methods raise `requests.exceptions.HTTPError` on non-2xx responses. The `handle_error` helper (`paubox.helpers.errors`) prints the error response body to stdout before re-raising, which aids debugging.
+All client methods raise `requests.exceptions.HTTPError` on non-2xx responses. The `handle_error` helper (`paubox.helpers.errors`) prints the error response body to stdout before re-raising, which aids debugging, and sets `name`, `message`, `title`, `details` and `code` on the error from whichever error format the body uses (`None` when absent).
 
 ```python
 import requests

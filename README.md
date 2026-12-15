@@ -370,7 +370,7 @@ page = paubox_client.list_contacts(limit=100).to_dict
 while page["has_more"]:
     page = paubox_client.list_contacts(limit=100, after=page["data"][-1]["id"]).to_dict
 ```
-Errors raise `requests.exceptions.HTTPError`; `e.response.json()["name"]` holds the error name, such as `not_found`, `conflict` or `validation_error`.
+Errors raise `requests.exceptions.HTTPError`; `e.name` holds the error name, such as `not_found`, `conflict` or `validation_error`, and `e.message` the API's message. Auth failures on templates, template folders and suppressions come back as `401 {"errors": [{"code", "title", "details"}]}` instead, with no `name` in the body; for those `e.name` and `e.title` are the `title` and `e.message` and `e.details` the `details`. See [api.md](api.md) for both formats.
 
 <a name="#paubox-forms-api"></a>
 ## Paubox Forms API

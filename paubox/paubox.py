@@ -978,9 +978,11 @@ class PauboxApiClient(object):
         return Response(response)
 
     def list_broadcast_recipients(
-            self, broadcast_id, type=None, email=None, bounce_type=None, url=None,
+            self, broadcast_id, type, email=None, bounce_type=None, url=None,
             limit=None, after=None, before=None
     ):
+        if not isinstance(type, str) or not type:
+            raise ValueError("type is required")
         params = self._query_params({
             'type': type,
             'email': email,

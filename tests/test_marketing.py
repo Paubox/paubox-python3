@@ -41,6 +41,15 @@ def error_response(status, name, message):
     return resp
 
 
+def raw_error_response(status, body):
+    resp = requests.models.Response()
+    resp.status_code = status
+    resp._content = json.dumps(body).encode()
+    resp.headers['Content-Type'] = 'application/json'
+    resp.url = HOST + '/contacts'
+    return resp
+
+
 ROUTES = [
     ('list_contacts', (), 'get', '/contacts'),
     ('create_contact', ('jane@example.com',), 'post', '/contacts'),
@@ -99,7 +108,7 @@ ROUTES = [
     ('send_broadcast_test', (BROADCAST_ID, ['qa@example.com']), 'post', '/broadcasts/' + BROADCAST_ID + '/test'),
     ('send_broadcast', (BROADCAST_ID,), 'post', '/broadcasts/' + BROADCAST_ID + '/send'),
     ('cancel_broadcast', (BROADCAST_ID,), 'post', '/broadcasts/' + BROADCAST_ID + '/cancel'),
-    ('list_broadcast_recipients', (BROADCAST_ID,), 'get', '/broadcasts/' + BROADCAST_ID + '/recipients'),
+    ('list_broadcast_recipients', (BROADCAST_ID, 'opened'), 'get', '/broadcasts/' + BROADCAST_ID + '/recipients'),
     ('list_broadcast_clicked_links', (BROADCAST_ID,), 'get', '/broadcasts/' + BROADCAST_ID + '/clicked-links'),
     ('list_automations', (), 'get', '/automations'),
     ('create_automation', ('Upgrade follow-up',), 'post', '/automations'),
@@ -222,6 +231,38 @@ class TestContacts(unittest.TestCase):
             with self.subTest(value=value):
                 with self.assertRaises(ValueError):
                     self.client.get_contact(value)
+        mock_get.assert_not_called()
+
+    @patch('paubox.paubox.requests.delete')
+    @patch('paubox.paubox.requests.get')
+    def test_dot_segments_are_rejected_in_every_position(self, mock_get, mock_delete):
+        for value in ('.', '..'):
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError):
+                    self.client.remove_contact_from_segment(CONTACT_ID, value)
+                with self.assertRaises(ValueError):
+                    self.client.remove_segment_form(SEGMENT_ID, value)
+                with self.assertRaises(ValueError):
+                    self.client.get_template(value)
+                with self.assertRaises(ValueError):
+                    self.client.get_suppression(value)
+        mock_get.assert_not_called()
+        mock_delete.assert_not_called()
+
+    @patch('paubox.paubox.requests.get')
+    def test_space_is_encoded_as_percent_20(self, mock_get):
+        mock_get.return_value = mock_response()
+        self.client.get_event('order placed')
+        self.assertEqual(mock_get.call_args[0][0], HOST + '/events/order%20placed')
+
+    @patch('paubox.paubox.requests.get')
+    def test_list_broadcast_recipients_requires_type(self, mock_get):
+        with self.assertRaises(TypeError):
+            self.client.list_broadcast_recipients(BROADCAST_ID)
+        for value in ('', None):
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError):
+                    self.client.list_broadcast_recipients(BROADCAST_ID, value)
         mock_get.assert_not_called()
 
     @patch('paubox.paubox.requests.patch')
@@ -568,12 +609,72 @@ class TestMarketingErrors(unittest.TestCase):
         self.assertEqual(ctx.exception.response.json()['name'], 'validation_error')
 
     @patch('builtins.print')
+    @patch('paubox.paubox.requests.get')
+    def test_marketing_bad_key_body(self, mock_get, _print):
+        mock_get.return_value = raw_error_response(
+            403, {'statusCode': 403, 'name': 'invalid_api_key', 'message': 'API key is invalid'}
+        )
+        with self.assertRaises(requests.exceptions.HTTPError) as ctx:
+            self.client.list_contacts()
+        error = ctx.exception
+        self.assertEqual(error.name, 'invalid_api_key')
+        self.assertEqual(error.message, 'API key is invalid')
+        self.assertIsNone(error.title)
+        self.assertIsNone(error.details)
+        self.assertEqual(error.code, 403)
+
+    @patch('builtins.print')
+    @patch('paubox.paubox.requests.post')
+    @patch('paubox.paubox.requests.get')
+    def test_errors_list_bad_key_body(self, mock_get, mock_post, _print):
+        body = {'errors': [{
+            'code': 401,
+            'details': 'Access token is missing or does not match endpoint username',
+            'title': 'Invalid Access Token',
+        }]}
+        mock_get.return_value = raw_error_response(401, body)
+        mock_post.return_value = raw_error_response(401, body)
+        calls = [
+            lambda: self.client.list_templates(),
+            lambda: self.client.create_template_folder('Folder'),
+            lambda: self.client.add_suppressions(['a@example.com']),
+        ]
+        for call in calls:
+            with self.subTest(call=call):
+                with self.assertRaises(requests.exceptions.HTTPError) as ctx:
+                    call()
+                error = ctx.exception
+                self.assertEqual(error.response.status_code, 401)
+                self.assertEqual(error.name, 'Invalid Access Token')
+                self.assertEqual(error.title, 'Invalid Access Token')
+                self.assertEqual(error.details, 'Access token is missing or does not match endpoint username')
+                self.assertEqual(error.message, 'Access token is missing or does not match endpoint username')
+                self.assertEqual(error.code, 401)
+
+    @patch('builtins.print')
+    @patch('paubox.paubox.requests.get')
+    def test_non_json_error_body(self, mock_get, _print):
+        resp = requests.models.Response()
+        resp.status_code = 502
+        resp._content = b'<html>Bad Gateway</html>'
+        resp.url = HOST + '/contacts'
+        mock_get.return_value = resp
+        with self.assertRaises(requests.exceptions.HTTPError) as ctx:
+            self.client.list_contacts()
+        error = ctx.exception
+        self.assertIsNone(error.name)
+        self.assertIsNone(error.message)
+        self.assertIsNone(error.code)
+
+    @patch('builtins.print')
     @patch('paubox.paubox.requests.delete')
     def test_not_found(self, mock_delete, _print):
         mock_delete.return_value = error_response(404, 'not_found', 'segment not found')
         with self.assertRaises(requests.exceptions.HTTPError) as ctx:
             self.client.delete_segment(SEGMENT_ID)
         self.assertEqual(ctx.exception.response.json()['name'], 'not_found')
+        self.assertEqual(ctx.exception.name, 'not_found')
+        self.assertEqual(ctx.exception.message, 'segment not found')
 
 
 if __name__ == '__main__':

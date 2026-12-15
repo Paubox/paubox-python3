@@ -17,7 +17,7 @@ paubox/
   helpers/
     __init__.py
     mail.py         Mail helper — formats email message dicts for the Email API
-    errors.py       handle_error(error) — prints error response text and re-raises HTTPError
+    errors.py       handle_error(error) — prints error response text, sets name/message/title/details/code from either error format, and re-raises HTTPError
 
 tests/
   test_paubox.py    Integration tests for the Email API (requires tests/config.cfg)
