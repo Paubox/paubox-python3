@@ -4,7 +4,7 @@
 
 Python3 SDK for Paubox APIs. Provides two independent clients:
 
-- **`PauboxApiClient`** — HIPAA-compliant email through the Paubox Email API (requires API key)
+- **`PauboxApiClient`** — HIPAA-compliant email through the Paubox Email API, plus its contacts, segments, topics, events, broadcasts, automations, imports, exports, audit log, settings, templates and suppressions (requires API key)
 - **`PauboxFormsClient`** — form retrieval and submission (public, no auth) plus form management and submission export (requires a scoped API key)
 
 ## Directory Structure
@@ -22,6 +22,7 @@ paubox/
 tests/
   test_paubox.py    Integration tests for the Email API (requires tests/config.cfg)
   test_forms.py     Unit tests for the Forms API (no credentials required)
+  test_marketing.py Unit tests for the Email API's contacts, segments, broadcasts and other marketing resources (no credentials required)
 
 setup.py            Package metadata and dependencies (version managed by release-please)
 README.md           User-facing documentation with code examples

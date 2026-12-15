@@ -103,6 +103,333 @@ Authorization: Token token={api_key}
 
 ---
 
+## Email API — contacts, segments, broadcasts and more (`PauboxApiClient`)
+
+Paubox Marketing is part of the Paubox Email API. Contacts, contact properties, contact imports, segments, topics, events, broadcasts, automations, exports, the audit log, settings, templates, template folders and suppressions are all methods on `PauboxApiClient`. They use the same base URL (`https://api.paubox.com/v1/email`, or your `host` override) and the same `Authorization: Token token=<api_key>` header as `send()`. A key with the `email_api` or the `marketing` scope works; there is no separate key.
+
+### Conventions
+
+- **Arguments.** Path ids and required body fields are positional. Optional body fields are keyword arguments named exactly as in the API (snake_case) and are sent as given, so `None` is sent as JSON `null` (which clears a value on updates). The API's `from` field is passed as `from_`.
+- **Ids.** Ids are UUIDs. Contacts can also be addressed by email, events by name, templates by alias and suppressions by email. Every path value is percent-encoded; an empty value, `.` or `..` raises `ValueError` before any network call.
+- **Creates and updates** return `{"object": "<type>", "id": "<id>"}`. **Deletes** return `{"object": "<type>", "id": "<id>", "deleted": true}`. Status changes (send, cancel, stop) return the new status.
+- **Lists** return `{"object": "list", "has_more": <bool>, "data": [...]}`, newest first. Every list method takes `limit` (1–100, default 20), `after` (the id of the last item you have, for the next page) and `before` (the id of the first item you have, for the previous page). Don't pass `after` and `before` together.
+- **Query values.** `None` filters are left out, booleans are sent as `true`/`false`, and lists (for example `metrics=["sent", "opened"]`) are sent comma-separated.
+- **Errors** raise `requests.exceptions.HTTPError`, like every other `PauboxApiClient` method. The body is `{"statusCode", "name", "message"}`; switch on `name` (`missing_api_key`, `invalid_api_key`, `forbidden`, `not_found`, `conflict`, `validation_error`, `rate_limit_exceeded`, `internal_server_error`, `service_unavailable`):
+
+```python
+import requests
+
+try:
+    client.create_contact("jane@example.com")
+except requests.exceptions.HTTPError as e:
+    error = e.response.json()
+    if error["name"] == "conflict":
+        ...
+```
+
+```python
+import paubox
+
+client = paubox.PauboxApiClient("YOUR_API_KEY")
+
+page = client.list_contacts(limit=100).to_dict
+while page["has_more"]:
+    page = client.list_contacts(limit=100, after=page["data"][-1]["id"]).to_dict
+```
+
+### Contacts
+
+| Method | Request |
+|---|---|
+| `list_contacts(segment_id=None, search=None, deleted=None, status=None, limit=None, after=None, before=None)` | `GET /contacts` |
+| `create_contact(email, **fields)` | `POST /contacts` |
+| `get_contact(contact)` | `GET /contacts/{contact}` |
+| `update_contact(contact, **fields)` | `PATCH /contacts/{contact}` |
+| `delete_contact(contact)` | `DELETE /contacts/{contact}` (soft delete, restorable for 30 days) |
+| `restore_contact(contact)` | `POST /contacts/{contact}/restore` |
+| `list_contact_segments(contact, limit=None, after=None, before=None)` | `GET /contacts/{contact}/segments` |
+| `add_contact_to_segment(contact, segment_id)` | `POST /contacts/{contact}/segments/{segment_id}` |
+| `remove_contact_from_segment(contact, segment_id)` | `DELETE /contacts/{contact}/segments/{segment_id}` |
+| `list_contact_topics(contact, limit=None, after=None, before=None)` | `GET /contacts/{contact}/topics` |
+| `update_contact_topics(contact, topics)` | `PATCH /contacts/{contact}/topics` |
+| `list_contact_activity(contact, type=None, limit=None, after=None, before=None)` | `GET /contacts/{contact}/activity` |
+| `get_contact_engagement(contact)` | `GET /contacts/{contact}/engagement` |
+| `list_contact_consent_history(contact, limit=None, after=None, before=None)` | `GET /contacts/{contact}/consent-history` |
+
+`contact` is the contact's id or email. `create_contact` takes `first_name`, `last_name`, `unsubscribed`, `properties`, `segments` and `topics`; `update_contact` takes `first_name`, `last_name`, `unsubscribed` and `properties` (which merges: a key set to `None` is cleared). `status` is a list of `subscribed`, `unsubscribed`, `deleted`.
+
+```python
+client.create_contact("jane@example.com", first_name="Jane", last_name="Doe")
+client.update_contact("jane@example.com", properties={"plan": "pro"})
+client.update_contact_topics("jane@example.com", [{"id": topic_id, "subscription": "opt_out"}])
+client.add_contact_to_segment("jane@example.com", segment_id)
+```
+
+### Contact properties
+
+| Method | Request |
+|---|---|
+| `list_contact_properties(limit=None, after=None, before=None)` | `GET /contact-properties` |
+| `create_contact_property(key, type, **fields)` | `POST /contact-properties` |
+| `get_contact_property(property_id)` | `GET /contact-properties/{id}` |
+| `update_contact_property(property_id, **fields)` | `PATCH /contact-properties/{id}` |
+| `delete_contact_property(property_id)` | `DELETE /contact-properties/{id}` |
+
+`type` is `string`, `number`, `boolean` or `date`. Optional fields are `label` and `fallback_value`.
+
+```python
+client.create_contact_property("plan", "string", label="Plan", fallback_value="free")
+```
+
+### Contact imports
+
+| Method | Request |
+|---|---|
+| `list_contact_imports(status=None, limit=None, after=None, before=None)` | `GET /contacts/imports` |
+| `create_contact_import(file_name, content_type, size_bytes)` | `POST /contacts/imports` (JSON: returns a presigned `upload` URL) |
+| `upload_contact_import(file, **fields)` | `POST /contacts/imports` (`multipart/form-data`, files up to 200 MB, starts at once) |
+| `get_contact_import(import_id)` | `GET /contacts/imports/{id}` |
+| `preview_contact_import(import_id)` | `GET /contacts/imports/{id}/preview` |
+| `start_contact_import(import_id, column_map, **fields)` | `POST /contacts/imports/{id}/start` |
+
+`start_contact_import` and `upload_contact_import` take `on_conflict` (`upsert` or `skip`), `segments`, `topics` and `trigger_automations`; `upload_contact_import` also takes `column_map`. For the multipart upload, dict and list values are JSON-encoded and booleans sent as `true`/`false` for you. `file` is anything `requests` accepts as a file: an open file, bytes, or a `(filename, fileobj, content_type)` tuple.
+
+```python
+import requests
+
+created = client.create_contact_import("contacts.csv", "text/csv", 48213).to_dict
+upload = created["upload"]
+with open("contacts.csv", "rb") as f:
+    requests.request(upload["method"], upload["url"], headers=upload["headers"], data=f)
+client.preview_contact_import(created["id"])
+client.start_contact_import(
+    created["id"],
+    {"email": "Email", "first_name": "First name", "properties": {"plan": {"column": "Plan"}}},
+    on_conflict="upsert",
+)
+
+with open("contacts.csv", "rb") as f:
+    client.upload_contact_import(("contacts.csv", f, "text/csv"), column_map={"email": "Email"})
+```
+
+### Segments
+
+| Method | Request |
+|---|---|
+| `list_segments(type=None, limit=None, after=None, before=None)` | `GET /segments` |
+| `create_segment(name, **fields)` | `POST /segments` |
+| `preview_segment(filter)` | `POST /segments/preview` |
+| `get_segment_metrics(metrics=None, dimensions=None, segment_id=None)` | `GET /segments/metrics` |
+| `get_segment(segment_id)` | `GET /segments/{id}` |
+| `update_segment(segment_id, **fields)` | `PATCH /segments/{id}` |
+| `delete_segment(segment_id)` | `DELETE /segments/{id}` |
+| `list_segment_contacts(segment_id, limit=None, after=None, before=None)` | `GET /segments/{id}/contacts` |
+| `add_segment_form(segment_id, form_id)` | `POST /segments/{id}/forms` (links a Paubox Forms form to a static segment) |
+| `remove_segment_form(segment_id, form_id)` | `DELETE /segments/{id}/forms/{form_id}` |
+
+`create_segment` and `update_segment` take `name` and `filter`; omit `filter` for a static segment.
+
+```python
+pro = {"type": "rule", "field": "contact.properties.plan", "operator": "eq", "value": "pro"}
+client.preview_segment(pro)
+segment_id = client.create_segment("Pro plan", filter=pro).to_dict["id"]
+client.get_segment_metrics(metrics=["subscribers"], segment_id=[segment_id])
+```
+
+### Topics
+
+| Method | Request |
+|---|---|
+| `list_topics(limit=None, after=None, before=None)` | `GET /topics` |
+| `create_topic(name, default_subscription, **fields)` | `POST /topics` |
+| `get_topic(topic_id)` | `GET /topics/{id}` |
+| `update_topic(topic_id, **fields)` | `PATCH /topics/{id}` |
+| `delete_topic(topic_id)` | `DELETE /topics/{id}` |
+
+Optional fields are `description` and `visibility` (`public` or `private`).
+
+```python
+client.create_topic("Product news", "opt_in", visibility="public")
+```
+
+### Events
+
+| Method | Request |
+|---|---|
+| `list_events(system=None, search=None, limit=None, after=None, before=None)` | `GET /events` |
+| `create_event(name, **fields)` | `POST /events` |
+| `send_event(event, **fields)` | `POST /events/send` |
+| `get_event(event)` | `GET /events/{id}` |
+| `update_event(event, schema)` | `PATCH /events/{id}` |
+| `delete_event(event)` | `DELETE /events/{id}` |
+
+`event` is the event's id or name. `send_event` takes exactly one of `contact_id`, `email` or `segment_id`, plus `payload`, `create_contact`, `first_name` and `last_name`.
+
+```python
+client.create_event("plan_upgraded", schema={"plan": "string", "seats": "number"})
+client.send_event("plan_upgraded", email="jane@example.com", payload={"plan": "pro", "seats": 5})
+```
+
+### Broadcasts
+
+| Method | Request |
+|---|---|
+| `list_broadcasts(status=None, limit=None, after=None, before=None)` | `GET /broadcasts` |
+| `create_broadcast(segment_id, from_, subject, **fields)` | `POST /broadcasts` (always a draft) |
+| `get_broadcast_metrics(start_date=None, end_date=None, timezone=None, granularity=None, metrics=None, dimensions=None, broadcast_id=None, domain=None)` | `GET /broadcasts/metrics` |
+| `get_broadcast(broadcast_id)` | `GET /broadcasts/{id}` |
+| `update_broadcast(broadcast_id, **fields)` | `PATCH /broadcasts/{id}` |
+| `delete_broadcast(broadcast_id)` | `DELETE /broadcasts/{id}` |
+| `duplicate_broadcast(broadcast_id)` | `POST /broadcasts/{id}/duplicate` |
+| `get_broadcast_audience(broadcast_id)` | `GET /broadcasts/{id}/audience` |
+| `preview_broadcast(broadcast_id, **fields)` | `POST /broadcasts/{id}/preview` |
+| `send_broadcast_test(broadcast_id, to, **fields)` | `POST /broadcasts/{id}/test` |
+| `send_broadcast(broadcast_id, **fields)` | `POST /broadcasts/{id}/send` |
+| `cancel_broadcast(broadcast_id)` | `POST /broadcasts/{id}/cancel` |
+| `list_broadcast_recipients(broadcast_id, type=None, email=None, bounce_type=None, url=None, limit=None, after=None, before=None)` | `GET /broadcasts/{id}/recipients` |
+| `list_broadcast_clicked_links(broadcast_id, limit=None, after=None, before=None)` | `GET /broadcasts/{id}/clicked-links` |
+
+Broadcast fields are `name`, `segment_id`, `topic_id`, `from_`, `reply_to`, `subject`, `preview_text`, `html`, `text` and `template_id`. `preview_broadcast` takes `contact_id` and `test_values`; `send_broadcast_test` takes `test_values`; `send_broadcast` takes `scheduled_at` (RFC 3339 or `in <n> minutes|hours|days`; omit to send now) and `expected_recipients_count`.
+
+```python
+broadcast_id = client.create_broadcast(
+    segment_id, "news@example.com", "What is new in October",
+    name="October update", topic_id=topic_id,
+    html='<p>Hi {{contact.first_name}}</p><p><a href="{{{unsubscribe_url}}}">Unsubscribe</a></p>',
+).to_dict["id"]
+count = client.get_broadcast_audience(broadcast_id).to_dict["recipients_count"]
+client.send_broadcast_test(broadcast_id, ["qa@example.com"])
+client.send_broadcast(broadcast_id, scheduled_at="in 2 hours", expected_recipients_count=count)
+client.cancel_broadcast(broadcast_id)
+client.get_broadcast_metrics(broadcast_id=[broadcast_id], metrics=["delivered", "opened"])
+```
+
+### Automations
+
+| Method | Request |
+|---|---|
+| `list_automations(status=None, limit=None, after=None, before=None)` | `GET /automations` |
+| `create_automation(name, **fields)` | `POST /automations` (always disabled) |
+| `get_automation_metrics(start_date=None, end_date=None, timezone=None, granularity=None, metrics=None, dimensions=None, automation_id=None)` | `GET /automations/metrics` |
+| `get_automation(automation_id)` | `GET /automations/{id}` |
+| `update_automation(automation_id, **fields)` | `PATCH /automations/{id}` |
+| `delete_automation(automation_id)` | `DELETE /automations/{id}` |
+| `duplicate_automation(automation_id)` | `POST /automations/{id}/duplicate` |
+| `stop_automation(automation_id, cancel_runs=None)` | `POST /automations/{id}/stop` |
+| `list_automation_runs(automation_id, status=None, contact_id=None, limit=None, after=None, before=None)` | `GET /automations/{id}/runs` |
+| `get_automation_run(automation_id, run_id)` | `GET /automations/{id}/runs/{run_id}` |
+
+Automation fields are `name`, `status`, `steps` and `connections`.
+
+```python
+automation_id = client.create_automation(
+    "Upgrade follow-up",
+    steps=[
+        {"key": "start", "type": "trigger", "config": {"event_name": "plan_upgraded"}},
+        {"key": "follow_up", "type": "send_email",
+         "config": {"template": {"id": template_id}, "from": "news@example.com"}},
+    ],
+    connections=[{"from": "start", "to": "follow_up", "type": "default"}],
+).to_dict["id"]
+client.update_automation(automation_id, status="enabled")
+client.list_automation_runs(automation_id, status="running")
+```
+
+### Exports
+
+| Method | Request |
+|---|---|
+| `list_exports(limit=None, after=None, before=None)` | `GET /exports` |
+| `create_export(type, **fields)` | `POST /exports` |
+| `get_export(export_id)` | `GET /exports/{id}` (`download_url` once `completed`) |
+
+`type` is `contacts`, `broadcast_recipients`, `broadcast_analytics` or `broadcast_report`. Optional fields are `layout`, `segment_id`, `contact_status`, `contact_ids`, `broadcast_id`, `broadcast_ids`, `start_date`, `end_date` and `search`.
+
+```python
+export_id = client.create_export("contacts", segment_id=segment_id).to_dict["id"]
+client.get_export(export_id).to_dict["status"]
+```
+
+### Audit log
+
+| Method | Request |
+|---|---|
+| `list_audit_log(actor_type=None, actor_id=None, action=None, resource_type=None, resource_id=None, resource_name=None, start_date=None, end_date=None, limit=None, after=None, before=None)` | `GET /audit-log` |
+
+```python
+client.list_audit_log(action="broadcast.scheduled", start_date="2026-10-01", limit=50)
+```
+
+### Settings
+
+| Method | Request |
+|---|---|
+| `get_settings()` | `GET /settings` |
+| `update_settings(**fields)` | `PATCH /settings` |
+
+Sections are `business`, `sending`, `unsubscribe_page` and `auto_pause`. Sending a broadcast or enabling an automation needs `business.physical_address`.
+
+```python
+client.update_settings(business={"company_name": "Acme", "physical_address": "1 Main St, Springfield, IL 62701"})
+```
+
+### Templates
+
+| Method | Request |
+|---|---|
+| `list_templates(folder_id=None, limit=None, after=None, before=None)` | `GET /templates` |
+| `create_template(name, html, **fields)` | `POST /templates` |
+| `get_template(template)` | `GET /templates/{template}` |
+| `update_template(template, **fields)` | `PATCH /templates/{template}` |
+| `delete_template(template)` | `DELETE /templates/{template}` |
+| `publish_template(template)` | `POST /templates/{template}/publish` |
+| `duplicate_template(template)` | `POST /templates/{template}/duplicate` |
+| `render_template(template, **fields)` | `POST /templates/{template}/render` |
+| `revert_template(template, version_id)` | `POST /templates/{template}/revert` |
+| `list_template_versions(template, limit=None, after=None, before=None)` | `GET /templates/{template}/versions` |
+| `get_template_version(template, version_id)` | `GET /templates/{template}/versions/{version_id}` |
+
+`template` is the template's id or alias. Template fields are `name`, `alias`, `subject`, `from_`, `reply_to`, `html`, `text`, `preview_text`, `editor_json`, `variables` and `folder_id`. `render_template` takes `variables` and `version`.
+
+```python
+client.create_template("Welcome", "<p>Hi {{first_name}}</p>", alias="welcome", subject="Welcome")
+client.publish_template("welcome")
+client.render_template("welcome", variables={"first_name": "Jane"})
+```
+
+### Template folders
+
+| Method | Request |
+|---|---|
+| `list_template_folders(limit=None, after=None, before=None)` | `GET /template-folders` |
+| `create_template_folder(name)` | `POST /template-folders` |
+| `get_template_folder(folder_id)` | `GET /template-folders/{id}` |
+| `update_template_folder(folder_id, name)` | `PATCH /template-folders/{id}` |
+| `delete_template_folder(folder_id)` | `DELETE /template-folders/{id}` |
+
+### Suppressions
+
+| Method | Request |
+|---|---|
+| `list_suppressions(origin=None, reason=None, limit=None, after=None, before=None)` | `GET /suppressions` |
+| `create_suppression(email, **fields)` | `POST /suppressions` |
+| `get_suppression(suppression)` | `GET /suppressions/{suppression}` |
+| `delete_suppression(suppression)` | `DELETE /suppressions/{suppression}` |
+| `add_suppressions(emails)` | `POST /suppressions/batch/add` (up to 100) |
+| `remove_suppressions(emails=None, ids=None)` | `POST /suppressions/batch/remove` (up to 100; pass exactly one, otherwise `ValueError`) |
+
+`suppression` is the suppression's id or email. `create_suppression` takes `reason` and `source`.
+
+```python
+client.create_suppression("jane@example.com", reason="manual")
+client.add_suppressions(["a@example.com", "b@example.com"])
+client.remove_suppressions(emails=["a@example.com"])
+```
+
+Brands and the unsubscribe page logo upload (`PUT`/`DELETE /settings/unsubscribe_page/logo`) are in the contract but are not available at the public base URL yet, so the SDK has no methods for them.
+
+---
+
 ## Forms API — `PauboxFormsClient`
 
 The Forms API has two kinds of endpoints:

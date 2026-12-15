@@ -13,6 +13,7 @@ The Paubox Email API allows your application to send secure, HIPAA compliant ema
 *  [Usage](#usage)
    *  [Sending Email](#sending-messages-with-the-paubox-mail-helper)
    *  [Checking Email Dispositions](#checking-email-dispositions)
+   *  [Contacts, Segments, Broadcasts and Automations](#contacts-segments-broadcasts-and-automations)
    *  [Paubox Forms API](#paubox-forms-api)
    *  [Paubox Forms — authenticated endpoints (scoped API keys)](#paubox-forms-authenticated)
 *  [Contributing](#contributing)
@@ -347,6 +348,30 @@ print(disposition_response.status_code)
 print(disposition_response.headers)
 print(disposition_response.text)
 ```
+### Contacts, Segments, Broadcasts and Automations
+Paubox Marketing is part of the Paubox Email API, so contacts, contact properties, contact imports, segments, topics, events, broadcasts, automations, exports, the audit log, settings, templates and suppressions are methods on the same `PauboxApiClient`, with the same API key and base URL. Optional fields are keyword arguments named as in the API (pass `from` as `from_`), and every list method pages with `limit`, `after` and `before`. See [api.md](api.md#email-api--contacts-segments-broadcasts-and-more-pauboxapiclient) for every method.
+```python
+import paubox
+
+paubox_client = paubox.PauboxApiClient("YOUR_API_KEY")
+
+paubox_client.create_contact("jane@example.com", first_name="Jane")
+pro = {"type": "rule", "field": "contact.properties.plan", "operator": "eq", "value": "pro"}
+segment_id = paubox_client.create_segment("Pro plan", filter=pro).to_dict["id"]
+
+broadcast_id = paubox_client.create_broadcast(
+    segment_id, "news@yourdomain.com", "What is new in October",
+    html='<p>Hi {{contact.first_name}}</p><p><a href="{{{unsubscribe_url}}}">Unsubscribe</a></p>',
+).to_dict["id"]
+count = paubox_client.get_broadcast_audience(broadcast_id).to_dict["recipients_count"]
+paubox_client.send_broadcast(broadcast_id, expected_recipients_count=count)
+
+page = paubox_client.list_contacts(limit=100).to_dict
+while page["has_more"]:
+    page = paubox_client.list_contacts(limit=100, after=page["data"][-1]["id"]).to_dict
+```
+Errors raise `requests.exceptions.HTTPError`; `e.response.json()["name"]` holds the error name, such as `not_found`, `conflict` or `validation_error`.
+
 <a name="#paubox-forms-api"></a>
 ## Paubox Forms API
 
