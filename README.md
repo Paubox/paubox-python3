@@ -60,7 +60,7 @@ $ pip3 install "git+https://github.com/Paubox/paubox-python3@v2.1.0"
 ```
 <!-- x-release-please-end -->
 
-Replace `v2.1.0` with the latest tag from the [releases page](https://github.com/Paubox/paubox-python3/releases).
+The tag tracks the latest release; all releases are on the [releases page](https://github.com/Paubox/paubox-python3/releases).
 
 ### Dependencies
 [Requests](https://github.com/requests/requests)
