@@ -54,9 +54,11 @@ $ pip3 install config
 ### Install Package
 The package isn't published to PyPI yet (PyPI only has the old 1.0.1), so install a release from GitHub:
 
+<!-- x-release-please-start-version -->
 ```
 $ pip3 install "git+https://github.com/Paubox/paubox-python3@v2.1.0"
 ```
+<!-- x-release-please-end -->
 
 Replace `v2.1.0` with the latest tag from the [releases page](https://github.com/Paubox/paubox-python3/releases).
 
