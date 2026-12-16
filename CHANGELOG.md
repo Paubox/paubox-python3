@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.1.1](https://github.com/Paubox/paubox-python3/compare/v2.1.0...v2.1.1) (2026-12-16)
+
+
+### Documentation
+
+* install from a GitHub release tag, not PyPI ([#36](https://github.com/Paubox/paubox-python3/issues/36)) ([0c6283b](https://github.com/Paubox/paubox-python3/commit/0c6283b6b5565881be991c6dfdd924cc4acd4766))
+
 ## [2.1.0](https://github.com/Paubox/paubox-python3/compare/v2.0.0...v2.1.0) (2026-12-15)
 
 
