@@ -436,7 +436,7 @@ print(response.status_code)   # 201
 Beyond the public endpoints above, `PauboxFormsClient` can manage forms and retrieve/export submissions. These endpoints require authentication:
 
 *  Pass a **Paubox scoped API key** carrying the **`forms` scope** as the `api_key` constructor argument. The key is sent as a Bearer token (`Authorization: Bearer <key>`) on every authenticated call. JWTs are also accepted.
-*  The public endpoints (`get_form`, `submit_form`) never send auth headers, even when `api_key` is set.
+*  The public endpoints (`get_form`, `submit_form`) send no auth headers, even when `api_key` is set, with one exception: a form that requires hCaptcha takes a submission from code only with a key, so `submit_form` sends it when the form asks for it. See [api.md](api.md#forms-api--pauboxformsclient).
 *  Calling an authenticated method without an `api_key` raises `ValueError` before any network call.
 
 ```python

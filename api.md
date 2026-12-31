@@ -437,7 +437,7 @@ Brands and the unsubscribe page logo upload (`PUT`/`DELETE /settings/unsubscribe
 
 The Forms API has two kinds of endpoints:
 
-- **Public endpoints** (`get_form`, `submit_form`) — no API key is required. They are intended to be called by form respondents (or on their behalf), and never send auth headers even when the client has an `api_key`.
+- **Public endpoints** (`get_form`, `submit_form`) — no API key is required. They are intended to be called by form respondents (or on their behalf), and send no auth headers even when the client has an `api_key`, except `submit_form` on a form that requires hCaptcha (below).
 - **Authenticated endpoints** (everything else) — require a **Paubox scoped API key** with the **`forms` scope**, sent as `Authorization: Bearer <api_key>`. JWTs are also accepted. Calling an authenticated method without an `api_key` raises `ValueError` before any network call.
 
 ### Constructor
@@ -517,6 +517,8 @@ POST {base_url}/api/forms/{form_id}/submissions
 **Raises**
 - `ValueError` — if `form_data` is `None` or empty.
 - `requests.exceptions.HTTPError` — on 400 (missing `form_data`) or 404 (form not found).
+
+**Forms that require hCaptcha:** only a person on the form page can pass that check. For such a form, `submit_form` sends the response with the client's API key instead (`api_key`). The key needs the `forms` scope and access to the form, and is sent only when the form asks for it. Without such a key nothing is submitted, and the method raises `HTTPError` for the 422.
 
 **Examples**
 
