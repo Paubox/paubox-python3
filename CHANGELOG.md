@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.2.0](https://github.com/Paubox/paubox-python3/compare/v2.1.1...v2.2.0) (2027-01-01)
+
+
+### Features
+
+* **forms:** submit to forms that require hCaptcha with the API key ([#38](https://github.com/Paubox/paubox-python3/issues/38)) ([ccf0a19](https://github.com/Paubox/paubox-python3/commit/ccf0a1937ab0a875045ad042b6e4b85999faeddc))
+
 ## [2.1.1](https://github.com/Paubox/paubox-python3/compare/v2.1.0...v2.1.1) (2026-12-16)
 
 
