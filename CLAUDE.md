@@ -85,11 +85,15 @@ PYTHONPATH=. python tests/test_paubox.py
 
 ## Releases
 
-Releases are automated with [release-please](https://github.com/googleapis/release-please). Merging to `master` refreshes a standing release PR; merging *that* PR bumps `setup.py`, writes `CHANGELOG.md`, and creates a bare `vX.Y.Z` tag plus a GitHub release.
+Releases are automated with [release-please](https://github.com/googleapis/release-please). Merging to `master` refreshes a standing release PR; merging *that* PR bumps `setup.py`, writes `CHANGELOG.md`, creates a bare `vX.Y.Z` tag and a GitHub release, and then **publishes to PyPI**.
 
 The next version is derived from PR titles, so the title is the only thing that matters: `feat:` gives a minor bump, `fix:` a patch, and a `!` suffix or a `BREAKING CHANGE:` footer gives a major. `.github/workflows/pr-title.yml` rejects titles that release-please cannot parse — an unparseable one would otherwise be dropped from the changelog silently.
 
-`.release-please-manifest.json` tracks the last released version and is seeded from PyPI, not from `setup.py`. Nothing is published to PyPI yet; the `verify` job builds the distribution and runs `twine check --strict` against it, so the publish step can be added later without other changes.
+`.release-please-manifest.json` tracks the last released version and is seeded from PyPI, not from `setup.py`.
+
+Publishing runs as the `publish` job inside `release-please.yml`. It uploads the files the `verify` job built and tested. Authentication is PyPI **trusted publishing** (OIDC), so there is no token to store or rotate. PyPI pins the trust to `Paubox` / `paubox-python3` / `release-please.yml` / the `release` environment, so **renaming the workflow file or the environment breaks publishing** until the entry at <https://pypi.org/manage/project/paubox-python3/settings/publishing/> matches. The `release` environment must allow `master` as a deployment branch.
+
+If a publish fails, re-run the failed `publish` job from the Actions tab. The tag and GitHub release already exist by then, so no version number is lost. A version number can never be reused on PyPI, even after a delete.
 
 To force a specific version, land an empty commit carrying a `Release-As` footer:
 

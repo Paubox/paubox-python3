@@ -58,9 +58,14 @@ jobs:
         run: python -m build
 
       - name: Check the artifacts
-        # Catches the metadata problems PyPI rejects at upload time. Nothing is
-        # published here; this only proves the distribution would be accepted.
+        # Catches the metadata problems PyPI rejects at upload time.
         run: twine check --strict dist/*
+
+      - name: Check that only the paubox package is installed
+        # A top-level `tests` package would land in users' site-packages.
+        run: |
+          extra=$(unzip -Z1 dist/*.whl | cut -d/ -f1 | grep -vE '^paubox(_python3-.*\.dist-info)?$' | sort -u || true)
+          [ -z "$extra" ] || { echo "::error::the wheel also installs: $extra"; exit 1; }
 
       - name: Install the built wheel
         # Everything below reads the installed distribution rather than the
@@ -97,3 +102,33 @@ jobs:
 
       - name: Assert the suite actually executed
         run: python .github/scripts/assert_tests_ran.py junit-release.xml
+
+      - name: Keep the tested files for the publish job
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    name: Publish ${{ needs.release-please.outputs.tag_name }} to PyPI
+    needs: [release-please, verify]
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      # Trusted publishing (OIDC). No PyPI token is stored anywhere.
+      id-token: write
+    steps:
+      # Uploads the exact files `verify` tested, and runs nothing from the
+      # repository or its dependencies while it holds the PyPI credential.
+      #
+      # PyPI pins the trust to these values, so renaming this file or the
+      # environment breaks publishing until PyPI is updated to match:
+      #   owner: Paubox  repo: paubox-python3
+      #   workflow: release-please.yml  environment: release
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+      - uses: pypa/gh-action-pypi-publish@release/v1
