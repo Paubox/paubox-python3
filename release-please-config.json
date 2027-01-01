@@ -7,10 +7,7 @@
       "include-component-in-tag": false,
       "include-v-in-tag": true,
       "draft": false,
-      "prerelease": false,
-      "extra-files": [
-        "README.md"
-      ]
+      "prerelease": false
     }
   }
 }

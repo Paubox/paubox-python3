@@ -12,7 +12,7 @@ setuptools.setup(
     long_description=long_description,
     long_description_content_type="text/markdown",
     url="https://github.com/Paubox/paubox-python3",
-    packages=setuptools.find_packages(),
+    packages=setuptools.find_packages(include=["paubox", "paubox.*"]),
     classifiers=[
         "Programming Language :: Python :: 3.8",
         "License :: OSI Approved :: Apache Software License"
