@@ -29,7 +29,8 @@ class PauboxFormsClient(object):
         :type base_url: str
         :param api_key: Optional Paubox scoped API key (or JWT) with the 'forms'
             scope. Required for the authenticated form management and
-            submission-export endpoints; not used by the public endpoints.
+            submission-export endpoints, and to submit to a form that requires
+            hCaptcha.
         :type api_key: str or None
         """
         self.base_url = base_url
@@ -53,6 +54,17 @@ class PauboxFormsClient(object):
             "Content-Type": "application/json",
             "Authorization": f"Bearer {self.api_key}",
         }
+
+    @staticmethod
+    def _captcha_required(response):
+        """Whether the form refused the submission because it requires hCaptcha."""
+        if response.status_code != 422:
+            return False
+        try:
+            body = response.json()
+        except ValueError:
+            return False
+        return isinstance(body, dict) and body.get("code") == "captcha_required"
 
     @staticmethod
     def _query_params(params):
@@ -157,7 +169,8 @@ class PauboxFormsClient(object):
 
         POST /api/forms/{form_id}/submissions
 
-        Public endpoint — no authentication required.
+        Public endpoint — no authentication required, unless the form requires
+        hCaptcha: then the client needs an api_key that can access the form.
         Maximum request size is 250 MB (to support file attachments).
 
         :param form_id: UUID of the form being submitted.
@@ -182,10 +195,18 @@ class PauboxFormsClient(object):
         if attachments:
             payload["attachments"] = attachments
 
+        # Sends no key at first. A form that requires hCaptcha refuses that and takes
+        # a key that can access it instead, so the response is sent again with the key,
+        # if there is one. The refused request stored nothing, so this can't create a
+        # duplicate. A key sent up front would also let a response into an unpublished form.
         try:
             response = requests.post(
                 url, json=payload, headers={"Content-Type": "application/json"}
             )
+            if self.api_key and self._captcha_required(response):
+                response = requests.post(
+                    url, json=payload, headers=self._auth_headers()
+                )
             response.raise_for_status()
         except requests.exceptions.HTTPError as error:
             raise handle_error(error)
